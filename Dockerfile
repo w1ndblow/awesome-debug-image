@@ -8,11 +8,14 @@ RUN apt-get update && \
         bpfcc-tools \
         irqtop \
         bpftrace \
+        strace \
         linux-perf \
         libboost-all-dev \
         fish \
         bc \
         iproute2 \
+        traceroute \
+        tcptraceroute \
         dnsutils \
         iputils-ping \
         tcpdump \

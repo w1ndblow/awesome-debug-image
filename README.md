@@ -1,34 +1,38 @@
 # awesome-debug-image
 
-Docker-образ с набором инструментов для отладки рабочих нагрузок и узлов Kubernetes через
-[`kubectl debug`](https://kubernetes.io/docs/reference/kubectl/generated/kubectl_debug/).
+A Docker image packed with tools for debugging Kubernetes workloads and nodes
+via [`kubectl debug`](https://kubernetes.io/docs/reference/kubectl/generated/kubectl_debug/).
 
-`kubectl debug` позволяет не менять манифесты и не пересоздавать под: отладочный контейнер
-запускается рядом с приложением (ephemeral container) или на самом узле, и в нём сразу доступны
-профилировщики, трассировка и сетевые утилиты — именно для этого предназначен этот образ.
+`kubectl debug` lets you debug without touching manifests or restarting pods:
+a debug container starts next to your application (ephemeral container) or on
+the node itself, with profilers, tracing and networking tools immediately
+available — which is exactly what this image is built for.
 
-Образ публикуется в Docker Hub (`windblow/awesome-debug`) и GitHub Container Registry
-(`ghcr.io/<owner>/awesome-debug`), сборка релиза происходит автоматически по тегу `v*`.
+The image is published to Docker Hub (`windblow/awesome-debug`) and GitHub
+Container Registry (`ghcr.io/<owner>/awesome-debug`); release builds are
+triggered automatically by `v*` tags.
 
-## Что внутри
+**Documentation:** [README.ru.md](README.ru.md) — Russian version of this document.
 
-| Категория | Инструменты |
+## What's inside
+
+| Category | Tools |
 |---|---|
-| Трассировка и профилирование | `bpftrace`, BCC-утилиты (`bpfcc-tools`), `perf` (linux-perf), FlameGraph (`flamegraph.pl` и др.), `pmc-cloud-tools` |
-| Мониторинг системы | `sysstat` (`iostat`, `mpstat`, `pidstat`, …), `irqtop` |
-| Прочее | `git`, `curl`, `bc`, `fish` (шелл по умолчанию), `systemtap-sdt-dev`, `libboost-all-dev` |
-| Облако / S3 | AWS CLI v2, `s3_bench.sh` — бенчмарк латентности и throughput S3-бакетов |
+| Tracing & profiling | `bpftrace`, BCC tools (`bpfcc-tools`), `perf` (linux-perf), FlameGraph (`flamegraph.pl` and friends), `pmc-cloud-tools` |
+| System monitoring | `sysstat` (`iostat`, `mpstat`, `pidstat`, …), `irqtop` |
+| Misc | `git`, `curl`, `bc`, `fish` (default shell), `systemtap-sdt-dev`, `libboost-all-dev` |
+| Cloud / S3 | AWS CLI v2, `s3_bench.sh` — S3 bucket latency and throughput benchmark |
 
-## Сборка
+## Building
 
-Локальная сборка из исходников:
+Build locally from source:
 
 ```bash
 docker build -t awesome-debug:local .
 ```
 
-Сборка мультиархитектурной версии и публикация (для ручной публикации; в CI это делает
-`release.yml`):
+Build a multi-arch version and publish it (for manual publishing; in CI this
+is done by `release.yml`):
 
 ```bash
 docker buildx build \
@@ -37,130 +41,135 @@ docker buildx build \
   --push .
 ```
 
-## Тестирование
+## Testing
 
-Тесты написаны на [pytest](https://docs.pytest.org/) + [testinfra](https://testinfra.readthedocs.io/).
-Они собирают образ из локального `Dockerfile`, поднимают из него контейнер и проверяют, что все
-необходимые утилиты (`aws`, `curl`, `dd`, `awk`, `bc`) доступны в `$PATH`.
+The tests are written with [pytest](https://docs.pytest.org/) +
+[testinfra](https://testinfra.readthedocs.io/). They build the image from the
+local `Dockerfile`, start a container from it and verify that all the required
+utilities (`aws`, `curl`, `dd`, `awk`, `bc`) are available in `$PATH`.
 
 ```bash
 pip install pytest testinfra
 pytest tests/ -v
 ```
 
-> Требуется запущенный Docker на машине, где прогоняются тесты.
+> A running Docker daemon is required on the machine where the tests run.
 
-## Использование
+## Usage
 
-### Отладка пода (ephemeral container)
+### Debugging a pod (ephemeral container)
 
-Запускает отладочный контейнер в уже работающем поде — без рестарта приложения:
+Starts a debug container inside an already running pod — no application
+restart needed:
 
 ```bash
-# Интерактивная отладочная сессия в поде mypod
+# Interactive debug session in pod mypod
 kubectl debug mypod -it --image=windblow/awesome-debug:v0.1.0
 
-# То же, но с явным именем отладочного контейнера
+# Same, with an explicit debug container name
 kubectl debug --image=windblow/awesome-debug:v0.1.0 -c debugger mypod
 
-# Отладочный контейнер с общим process namespace с контейнером app
-# (видны процессы приложения, работает perf/strace по PID)
+# Debug container sharing the process namespace with the app container
+# (application processes are visible; perf/strace work by PID)
 kubectl debug mypod -it --image=windblow/awesome-debug:v0.1.0 --target=app -c debugger
 
-# Передать переменные окружения (например, креды AWS)
+# Pass environment variables (e.g. AWS credentials)
 kubectl debug mypod -it --image=windblow/awesome-debug:v0.1.0 \
   --env AWS_ACCESS_KEY_ID=... --env AWS_SECRET_ACCESS_KEY=... --env AWS_DEFAULT_REGION=...
 ```
 
-> Ephemeral containers доступны в Kubernetes начиная с v1.23 (GA). На более старых кластерах
-> используйте вариант с `--copy-to`.
+> Ephemeral containers are available in Kubernetes since v1.23 (GA). On older
+> clusters use the `--copy-to` variant below.
 
-### Отладка через копию пода
+### Debugging via a pod copy
 
 ```bash
-# Копия mypod с добавленным отладочным контейнером
+# A copy of mypod with an added debug container
 kubectl debug mypod -it --image=windblow/awesome-debug:v0.1.0 --copy-to=my-debugger
 
-# Копия mypod, в которой все контейнеры заменены на отладочный образ
+# A copy of mypod with all containers replaced by the debug image
 kubectl debug mypod --copy-to=my-debugger --set-image=*=windblow/awesome-debug:v0.1.0
 
-# Копия с добавленным отладочным контейнером и заменой образа конкретного контейнера
+# A copy with an added debug container and a replaced image of specific containers
 kubectl debug mypod -it --copy-to=my-debugger \
   --image=windblow/awesome-debug:v0.1.0 \
   --set-image=app=app:debug,sidecar=sidecar:debug
 ```
 
-Полезные опции для `--copy-to`: `--same-node` (разместить копию на том же узле),
-`--replace` (удалить исходный под), `--share-processes` (по умолчанию включён).
+Useful `--copy-to` options: `--same-node` (schedule the copy on the same node),
+`--replace` (delete the original pod), `--share-processes` (enabled by default).
 
-### Отладка узла
+### Node debugging
 
-Контейнер запускается в host namespaces (network, pid), а файловая система узла монтируется
-в `/host`:
+The container runs in the host namespaces (network, pid), and the node
+filesystem is mounted at `/host`:
 
 ```bash
 kubectl debug node/mynode -it --image=windblow/awesome-debug:v0.1.0
 
-# примеры внутри: посмотреть логи узла, нагрузку на CPU/IRQ
+# examples inside: inspect node logs, CPU/IRQ load
 ls /host/var/log/pods
 pidstat 1 10
 irqtop
 ```
 
-> Для доступа к ядру (`perf`, bpftrace и т.п.) может потребоваться расширенный профиль:
-> `--profile=sysadmin` или `--profile=netadmin`. Доступные значения: `general` (по умолчанию),
-> `baseline`, `restricted`, `netadmin`, `sysadmin`.
+> Access to the kernel (`perf`, bpftrace, etc.) may require an elevated
+> profile: `--profile=sysadmin` or `--profile=netadmin`. Available values:
+> `general` (default), `baseline`, `restricted`, `netadmin`, `sysadmin`.
 
-### Пример: CPU-флеймграф процесса
+### Example: CPU flame graph of a process
 
 ```bash
-# 1. Запустить отладочный контейнер с общим process namespace
+# 1. Start a debug container sharing the process namespace
 kubectl debug mypod -it --image=windblow/awesome-debug:v0.1.0 --target=app -c debugger
 
-# 2. Внутри контейнера: снять профиль и построить флеймграф
+# 2. Inside the container: record a profile and build a flame graph
 PID=$(pgrep -f my-app)
 perf record -F 99 -p "$PID" -g -- sleep 30
 perf script | stackcollapse-perf.pl | flamegraph.pl > /tmp/flame.svg
 
-# 3. Забрать файл на локальную машину
+# 3. Copy the file to your local machine
 kubectl cp mypod:/tmp/flame.svg ./flame.svg -c debugger
 ```
 
-### Пример: бенчмарк S3
+### Example: S3 benchmark
 
-Внутри отладочного контейнера (нужны настроенные креды AWS, см. `--env` выше):
+Inside the debug container (configured AWS credentials required, see `--env`
+above):
 
 ```bash
 s3_bench.sh --bucket my-bucket:eu-west-1 --bucket other-bucket:us-east-1 --sizes 1,10,100
 ```
 
-Скрипт замеряет латентность (HEAD-запросы), скорость upload/download для каждого размера файла
-и пишет результаты в CSV. Запуск с разных хостов с разными `--label` позволяет сравнить
-регионы/клиентов (подробнее — `s3_bench.sh --help` и комментарии в `scripts/s3_bench.sh`).
+The script measures latency (HEAD requests), upload/download speed for each
+file size and writes the results to CSV. Running it from different hosts with
+different `--label` values lets you compare regions/clients (see
+`s3_bench.sh --help` and the comments in `scripts/s3_bench.sh`).
 
-## CI и релизы
+## CI and releases
 
-В `.github/workflows` два workflow:
+There are two workflows in `.github/workflows`:
 
-- `docker-image.yml` — сборка образа при пуше в `main` и в pull request'ах.
-- `release.yml` — срабатывает при пуше тега `v*`: прогоняет тесты, собирает образ и публикует
-  его с этим тегом и `latest` в Docker Hub и ghcr.io.
+- `docker-image.yml` — builds the image on pushes to `main` and in pull requests.
+- `release.yml` — triggered by a pushed `v*` tag: runs the tests, builds the
+  image and publishes it with that tag and `latest` to Docker Hub and ghcr.io.
 
-Выпуск новой версии:
+Cutting a new release:
 
 ```bash
 git tag v0.2.0
 git push --tags origin
 ```
 
-Для публикации в Docker Hub в секретах репозитория должен быть настроен `DOCKERHUBPASS`
-(публикация в ghcr.io выполняется автоматически через `GITHUB_TOKEN`).
+To publish to Docker Hub, the `DOCKERHUBPASS` secret must be configured in the
+repository secrets (publishing to ghcr.io works automatically via
+`GITHUB_TOKEN`).
 
-## Лицензия
+## License
 
-Материалы распространяются по лицензии [CC BY 4.0](./LICENSE).
+The materials are distributed under the [CC BY 4.0](./LICENSE) license.
 
-Вы можете свободно использовать, изменять и распространять этот образ и его части, но при
-использовании/распространении просьба указывать авторство и давать ссылку на исходный
-репозиторий — это требование лицензии (раздел 3(a)), и это же является желательным поведением
-со стороны автора.
+You are free to use, modify and distribute this image and its parts, but when
+using/distributing it you are asked to give credit and link to the source
+repository — this is a requirement of the license (Section 3(a)), and it is
+also the preferred behavior from the author's perspective.
